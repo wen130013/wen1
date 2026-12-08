@@ -1,0 +1,20 @@
+﻿山河沙盘 · 电脑版 1.26.1
+
+【怎么玩】
+双击 index.html，用 Chrome 或 Edge 打开就能玩，不用联网。
+如果双击后打开的不是 Chrome 或 Edge：右键 index.html →「打开方式」→ 选 Chrome 或 Edge。
+en.js 是英文字典，和 index.html 放在一起，别删。
+
+【存档在哪】
+存档存在浏览器里，不在这个文件夹里。
+· 换新版：把新的 zip 解压到哪里都行，用同一个浏览器打开新的 index.html，旧存档都在。旧文件夹可以删。
+· 换电脑、换浏览器（比如从 Edge 换到 Chrome）：游戏里「读取存档」→「存档搬家」，先在旧的地方导出，再到新的地方导入。
+· 清理浏览器数据（清除 Cookie 和网站数据）会把存档一起清掉，重要的存档先用「存档搬家」导出备份。
+
+【更新】
+联网时，主菜单下面会提示有没有新版本，点「下载新版电脑版」就行。
+也可以直接上网站玩：https://shanheshapan.us.ci （备用：https://www.shanheshapan.us.ci ）
+
+【English】
+Double-click index.html and open it with Chrome or Edge. Choose "English (beta)" on the main menu.
+Saves are kept in the browser, not in this folder. A newer version unzipped anywhere keeps your saves (same browser).
