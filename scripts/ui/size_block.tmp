@@ -1,0 +1,177 @@
+    -- ── 尺寸选择（2026-10-31 重排）──────────────────────────────
+    --   用户要求：不要挤在一条竖线上；预设直接标数字；自定义收起来。
+    --   结构：标题(当前尺寸+耗时) / 预设胶囊(两列) / 「自定义」折叠区。
+    local PRESETS = {
+        { name = "小",     w = 192, h = 120 },
+        { name = "标准",   w = 256, h = 160 },
+        { name = "横屏",   w = 512, h = 288 },
+        { name = "方块",   w = 400, h = 400 },
+        { name = "手机竖", w = 256, h = 448 },
+        { name = "大世界", w = 640, h = 400 },
+    }
+    local COLOR_IDLE = { 62, 66, 84, 230 }
+    local COLOR_ACTIVE = { 138, 104, 46, 255 }
+
+    local function matchPreset(w, h)
+        for i, ps in ipairs(PRESETS) do
+            if ps.w == w and ps.h == h then return i end
+        end
+        return nil
+    end
+
+    local sizeValueLabel = UI.Label {
+        text = "", fontSize = 12, fontColor = GOLD, fontWeight = "bold",
+    }
+    local function refreshSizeValue()
+        local sec = params.width * params.height / 40960 * 15
+        local t
+        if sec < 60 then t = string.format("约 %.0f 秒", sec)
+        else t = string.format("约 %.0f 分钟", sec / 60) end
+        sizeValueLabel:SetText(string.format("%d × %d · %s", params.width, params.height, t))
+    end
+
+    local wField, hField
+    local presetButtons = {}
+    local function highlightPreset(idx)
+        for i, b in ipairs(presetButtons) do
+            if b then
+                b:SetBackgroundColor(i == idx and COLOR_ACTIVE or COLOR_IDLE)
+                if b._dimLabel then
+                    b._dimLabel:SetProp("fontColor", i == idx and GOLD or TEXT_DIM)
+                end
+            end
+        end
+    end
+
+    local function makePresetBtn(idx)
+        local ps = PRESETS[idx]
+        local dimLabel = UI.Label {
+            text = string.format("%d×%d", ps.w, ps.h), fontSize = 10, fontColor = TEXT_DIM,
+        }
+        local btn = UI.Button {
+            width = "48%", height = 34, borderRadius = 8,
+            backgroundColor = COLOR_IDLE,
+            hoverBackgroundColor = { 84, 90, 112, 240 },
+            onClick = function()
+                params.width, params.height = ps.w, ps.h
+                refreshSizeValue()
+                highlightPreset(idx)
+                if wField then wField:SetText(tostring(params.width)) end
+                if hField then hField:SetText(tostring(params.height)) end
+            end,
+            children = {
+                UI.Panel {
+                    width = "100%", height = "100%", flexDirection = "row",
+                    alignItems = "center", justifyContent = "space-between",
+                    paddingHorizontal = 10,
+                    children = {
+                        UI.Label { text = ps.name, fontSize = 12, fontColor = TEXT },
+                        dimLabel,
+                    },
+                },
+            },
+        }
+        btn._dimLabel = dimLabel
+        presetButtons[idx] = btn
+        return btn
+    end
+
+    local presetGrid = UI.Panel {
+        width = "100%", flexDirection = "row", flexWrap = "wrap", gap = 6,
+        children = (function()
+            local list = {}
+            for i = 1, #PRESETS do list[#list + 1] = makePresetBtn(i) end
+            return list
+        end)(),
+    }
+
+    -- ── 自定义尺寸（默认收起）────────────────────────────────
+    local customVisible = false
+    local customPanel, customToggle
+    local function setCustomVisible(v)
+        customVisible = v
+        if v then
+            customPanel:Show()
+            customToggle:SetText("▾ 自定义尺寸")
+        else
+            customPanel:Hide()
+            customToggle:SetText("▸ 自定义尺寸")
+        end
+    end
+
+    --- 单个数值输入 + 微调
+    ---@param isWidth boolean
+    local function dimStepper(labelText, get, set, isWidth)
+        local field
+        field = UI.TextField {
+            width = 62, height = 28, value = tostring(get()),
+            onChange = function(_, value)
+                local n = math.floor(tonumber(value) or 0)
+                if n < SIZE_MIN then n = SIZE_MIN elseif n > SIZE_MAX then n = SIZE_MAX end
+                set(n)
+                local w, h = clampPair(params.width, params.height)
+                params.width, params.height = w, h
+                if wField then wField:SetText(tostring(params.width)) end
+                if hField then hField:SetText(tostring(params.height)) end
+                refreshSizeValue()
+                highlightPreset(matchPreset(params.width, params.height))
+            end,
+        }
+        if isWidth then wField = field else hField = field end
+        local function nudge(d)
+            set(clampDim(get() + d))
+            local w, h = clampPair(params.width, params.height)
+            params.width, params.height = w, h
+            field:SetText(tostring(isWidth and params.width or params.height))
+            if wField then wField:SetText(tostring(params.width)) end
+            if hField then hField:SetText(tostring(params.height)) end
+            refreshSizeValue()
+            highlightPreset(matchPreset(params.width, params.height))
+        end
+        return UI.Panel {
+            flexDirection = "row", alignItems = "center", gap = 4,
+            children = {
+                UI.Label { text = labelText, fontSize = 11, width = 32, fontColor = TEXT_DIM },
+                field,
+                UI.Button {
+                    text = "−", width = 26, height = 28, fontSize = 14,
+                    textColor = TEXT, backgroundColor = COLOR_IDLE,
+                    hoverBackgroundColor = { 84, 90, 112, 240 }, borderRadius = 6,
+                    onClick = function() nudge(-32) end,
+                },
+                UI.Button {
+                    text = "+", width = 26, height = 28, fontSize = 14,
+                    textColor = TEXT, backgroundColor = COLOR_IDLE,
+                    hoverBackgroundColor = { 84, 90, 112, 240 }, borderRadius = 6,
+                    onClick = function() nudge(32) end,
+                },
+            },
+        }
+    end
+
+    customPanel = UI.Panel {
+        width = "100%", flexDirection = "column", gap = 6,
+        children = {
+            dimStepper("宽", function() return params.width end,
+                function(v) params.width = v end, true),
+            dimStepper("高", function() return params.height end,
+                function(v) params.height = v end, false),
+            UI.Label {
+                text = string.format("可调 %d ~ %d，总面积不超过 %d×%d",
+                    SIZE_MIN, SIZE_MAX, 640, 400),
+                fontSize = 10, fontColor = TEXT_DIM,
+            },
+        },
+    }
+    customToggle = UI.Button {
+        text = "▸ 自定义尺寸", width = "100%", height = 30, fontSize = 12,
+        textColor = TEXT_DIM, backgroundColor = { 0, 0, 0, 0 },
+        hoverBackgroundColor = { 62, 66, 84, 180 }, borderRadius = 6,
+        onClick = function() setCustomVisible(not customVisible) end,
+    }
+
+    refreshSizeValue()
+    local mIdx = matchPreset(params.width, params.height)
+    highlightPreset(mIdx)
+    setCustomVisible(mIdx == nil)
+

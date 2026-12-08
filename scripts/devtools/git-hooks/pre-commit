@@ -1,0 +1,39 @@
+#!/bin/sh
+# 提交前自动检查：省收入缓存一致性。
+#
+# 为什么放在 pre-commit：
+#   本仓库没有远程，也没有 CI 服务可挂；本钩子是唯一能保证“每次提交都跑”的点。
+#
+# 检查内容（scripts/devtools/ci_check.py）：
+#   1. 构建产物是否落后于源码（落后则要求先构建，避免测旧代码）
+#   2. IncomeCacheProbe：逐省比对“缓存值 vs 直算值”，覆盖各通知点
+#
+# 跳过方式（仅在明确知道自己做什么时使用）：
+#   git commit --no-verify
+#
+# 更完整的端到端对照（14 月缓存开/关结果必须一致，约 5 分钟）：
+#   python3 scripts/devtools/ci_check.py
+
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+
+# 仅当本次提交涉及 Lua 或缓存相关脚本时才跑，纯文档提交不拦。
+CHANGED=$(git diff --cached --name-only HEAD 2>/dev/null | grep -E '\.(lua|py)$' || true)
+if [ -z "$CHANGED" ]; then
+    exit 0
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "[pre-commit] 未找到 python3，跳过缓存检查"
+    exit 0
+fi
+
+echo "[pre-commit] 检测到 Lua/Python 改动，运行缓存一致性检查…"
+if ! python3 "$ROOT/scripts/devtools/ci_check.py" --fast; then
+    echo ""
+    echo "[pre-commit] ❌ 缓存一致性检查未通过，提交已阻止。"
+    echo "  查看：$ROOT/screenshots/ci/probe.log"
+    echo "  确定要跳过：git commit --no-verify"
+    exit 1
+fi
+echo "[pre-commit] ✅ 通过"
+exit 0

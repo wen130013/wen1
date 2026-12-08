@@ -1,0 +1,13 @@
+{
+  "id": "100003",
+  "name": "剧本编辑器",
+  "version": "1.0",
+  "author": "官方",
+  "desc": "在主菜单打开剧本编辑器：随机生成世界、划分省份与领土、调整势力。属于开发工具，关闭后主菜单入口消失，不影响正常游玩。",
+  "tags": ["工具"],
+  "dependencies": [],
+  "requires_restart": false,
+  "official": true,
+  "published_at": "2026-11-11",
+  "updated_at": "2026-11-11"
+}

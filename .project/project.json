@@ -1,0 +1,79 @@
+{
+  "project_id": "p_rnjd",
+  "version": "1.0.181",
+  "author": {
+    "id": "622097873"
+  },
+  "taptap_publish": {
+    "title": "春秋霸业",
+    "description": "《春秋霸业》是一款单机历史策略游戏。你扮演春秋时期的一方诸侯，在世界地图上经营城邑、发展经济与军事、颁布政策与变法，与其余诸侯国争霸、外交、结盟、宣战、和谈与兼并。\n\n【玩法】\n· 地图：两千余个可占领区块，逐省经营、按地形与人口产出钱粮\n· 内政：税收、建筑、科技、政策、官职任免与人物传承\n· 军事：征兵、调军、行军、战斗、占领、围困判定\n· 外交：结盟、宣战理由、战争分数、割地赔款与附庸\n· 人物：君主特质影响国家风格，人物会生老病死、世代接续\n\n【特点】\n· 单机，无需联网，随时存档\n· 手机优先操作，一局可长可短\n· 支持模组扩展地图与规则",
+    "category": "strategy",
+    "screen_orientation": "landscape",
+    "collection_type": "sce",
+    "trial_note": "当前为测试版本，核心循环（经营—征兵—调军—战斗—和谈）已可完整游玩。部分玩法仍在完善中：围城细节、部分人物互动、长局平衡。遇到问题欢迎通过游戏内反馈提交日志，感谢参与测试。",
+    "app_platforms": "1,2",
+    "developer_id": 386781,
+    "app_id": 843632,
+    "miniapp_id": "tapmccroiamfgrgtof"
+  },
+  "assets": {
+    "icon": "./game_material/icon.png",
+    "screenshots": [
+      "./game_material/screenshot_01.png"
+    ],
+    "promotional_image": "./game_material/promo.png",
+    "screenshot_urls": [
+      "https://img-tc.tapimg.com/market/images/Fi-sLL4WKtwtgLYKRAfuJqFVJZU9.png"
+    ],
+    "icon_url": "https://img-tc.tapimg.com/market/images/Fn6No_WtHhSxnb3e1CclASY73N7a.png",
+    "promotional_image_url": "https://img-tc.tapimg.com/market/images/lk8sKI3IjJQC1OCEgK2L0qWK3XcY.png",
+    "cover_horizontal": "./game_material/COVER_HORIZONTAL_2026-12-07T11-27-58_01.png",
+    "cover_horizontal_url": "https://img-tc.tapimg.com/market/images/Fpz6RHq8qwLwX0vy7ilNtLKx2I68.png",
+    "cover_vertical": "./game_material/COVER_VERTICAL_2026-12-07T11-35-56_01.png",
+    "cover_vertical_url": "https://img-tc.tapimg.com/market/images/FlT5igX9ZYhlQkRhIcWI0rMjCZLO.png"
+  },
+  "test_qrcode": {
+    "url": "https://img-tc.tapimg.com/market/images/FpB3FmrdKzHpvEQsvIodP5UFwZ5K.png",
+    "generated_at": "2026-12-07T10:02:26.080Z",
+    "pending_upload": null,
+    "preview_url": "https://www.taptap.cn/qrcode/miniapp?id=tapmccroiamfgrgtof&type=develop&version_id=741943",
+    "mode": "develop",
+    "game_version": "1.0.180",
+    "map_version": "181",
+    "version_id": "741943",
+    "miniapp_id": "tapmccroiamfgrgtof",
+    "operation_id": "01a24ff2-8f9e-7e8f-b3b1-4b12933774d2"
+  },
+  "$schema": "../schemas/project.schema.json",
+  "entry": "main.lua",
+  "metadata": {
+    "updated_at": "2026-12-07T11:35:59.445Z"
+  },
+  "dc_publish_sync": {
+    "synced": false,
+    "dcVersion": "V-20260415",
+    "dcStatus": "INIT",
+    "baseFields": {
+      "title": "春秋霸业",
+      "description": null,
+      "category": "strategy",
+      "trial_note": null,
+      "icon_url": "https://img.tapimg.com/market/images/ef4719159691d7db73760cadfc67eac4.png",
+      "banner_url": null,
+      "square_promo_url": null,
+      "cover_horizontal_url": "https://img-tc.tapimg.com/market/images/Fpz6RHq8qwLwX0vy7ilNtLKx2I68.png",
+      "cover_vertical_url": "https://img-tc.tapimg.com/market/images/FlT5igX9ZYhlQkRhIcWI0rMjCZLO.png",
+      "screenshot_urls": null
+    },
+    "pending": {
+      "description": "《春秋霸业》是一款单机历史策略游戏。你扮演春秋时期的一方诸侯，在世界地图上经营城邑、发展经济与军事、颁布政策与变法，与其余诸侯国争霸、外交、结盟、宣战、和谈与兼并。\n\n【玩法】\n· 地图：两千余个可占领区块，逐省经营、按地形与人口产出钱粮\n· 内政：税收、建筑、科技、政策、官职任免与人物传承\n· 军事：征兵、调军、行军、战斗、占领、围困判定\n· 外交：结盟、宣战理由、战争分数、割地赔款与附庸\n· 人物：君主特质影响国家风格，人物会生老病死、世代接续\n\n【特点】\n· 单机，无需联网，随时存档\n· 手机优先操作，一局可长可短\n· 支持模组扩展地图与规则",
+      "trial_note": "当前为测试版本，核心循环（经营—征兵—调军—战斗—和谈）已可完整游玩。部分玩法仍在完善中：围城细节、部分人物互动、长局平衡。遇到问题欢迎通过游戏内反馈提交日志，感谢参与测试。",
+      "icon_url": "https://img-tc.tapimg.com/market/images/Fn6No_WtHhSxnb3e1CclASY73N7a.png",
+      "banner_url": "https://img-tc.tapimg.com/market/images/lk8sKI3IjJQC1OCEgK2L0qWK3XcY.png",
+      "screenshot_urls": [
+        "https://img-tc.tapimg.com/market/images/Fi-sLL4WKtwtgLYKRAfuJqFVJZU9.png"
+      ]
+    },
+    "baseGameplayDemoVideoId": 0
+  }
+}

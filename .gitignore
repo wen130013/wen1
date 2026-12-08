@@ -1,0 +1,106 @@
+# Build artifacts & runtime state
+.build/
+dist/
+.cli/
+logs/
+*.log
+logs/.nfs*
+.sce/logs/
+.sce/build/build_steps/__pycache__/
+
+# Temp & swap files
+.tmp/
+*.crswap
+.DS_Store
+
+# OSS util
+.ossutil_checkpoint/
+ossutil_output/
+
+# Editor / IDE / agent configs
+.vscode/
+.cursor/
+.codex/
+.gemini/
+.claude/
+.emmylua/
+.installer/
+.maker/
+
+# Maker engine assets & agent files (provided by ai-dev-kit, not user source)
+engine-docs/
+examples/
+lua-tools/
+schemas/
+skills/
+templates/
+tools/
+urhox-libs/
+AGENTS.md
+CLAUDE.md
+
+# Maker 默认忽略规则（自动补充；平台内容不应提交）
+
+# 临时分析与产物目录（2026-12-05 补：此前未忽略，git status 一直在扫 18G）
+work_tmp/
+screenshots/
+analysis_tmp/
+_q1/
+_aztest/
+_diag/
+_uploads/
+_ext/
+gis/
+.research/
+.ne_try/
+.agents/
+.opencode/
+.tmp-headless/
+__pycache__/
+
+# 调试图（assets/image/ 下 _ 前缀的验证截图，保留正式素材）
+assets/image/_*.png
+assets/image/_*.png.meta
+
+# 生成的备份副本（保留在磁盘，不进版本库）
+*.bak_mongolia
+*.bak_mongolia.meta
+*.bak_tundra
+*.bak_tundra.meta
+*.bak_before10x
+*.bak_before10x.meta
+*.bak_before_5schemes
+*.bak_before_5schemes.meta
+
+# ─────────────────────────────────────────────────────────────
+# 2026-12-07 清理规则（用户要求全部提交现有内容前先挡住垃圾）
+# 临时/实验/备份类：留在磁盘，不进版本库
+_rand/
+_ext/
+_uploads/
+backup/
+data_work/
+_tmp_worldscheme/
+_tmp_shs/
+_smooth/
+_q1/
+_diag/
+.validate-tmp/
+_aztest/
+analysis_tmp/
+work_tmp/
+screenshots/
+*.bak_*
+probe_*.png
+probe_*.txt
+*_probe.png
+*.onnx
+*.mp4
+test.mp4
+assets/image/_preview/
+assets/image/_rand/
+assets/image/_shots/
+assets/image/carto/
+assets/image/carto_*.png
+assets/image/carto_*.png.meta
+/.cache/

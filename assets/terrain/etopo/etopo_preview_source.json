@@ -1,0 +1,78 @@
+{
+  "source": "NOAA NCEI ETOPO 2022 v1 60 arc-second surface",
+  "doi": "10.25921/fd45-gt74",
+  "source_url": "https://www.ngdc.noaa.gov/thredds/dodsC/global/ETOPO2022/60s/60s_surface_elev_netcdf/ETOPO_2022_v1_60s_N90W180_surface.nc",
+  "subset_query": "z[30:60:10770][30:60:21570]",
+  "access_date": "2026-10-24",
+  "license": "CC0-1.0",
+  "license_url": "https://www.ncei.noaa.gov/access/metadata/landing-page/bin/iso?id=gov.noaa.ngdc.mgg.dem:etopo_2022",
+  "format": "ETP1 + uint32 width,height + float64 west_center,north_center,step_lon,step_lat + row-major float32 elevation; all little endian",
+  "width": 360,
+  "height": 180,
+  "unit": "meter",
+  "vertical_datum": "EGM2008",
+  "row_order": "north_to_south",
+  "sampling": "nearest point every 60 source cells, not area averaged; preserves returned centers",
+  "sha256": "b81c02f215fa16c6814054d17f7606074da134b42681a6a539701be4bab963ae",
+  "bytes": 259244,
+  "min_m": -9225.2314453125,
+  "max_m": 6734.1728515625,
+  "checkpoints": {
+    "青藏高原": {
+      "requested": [
+        86,
+        32
+      ],
+      "sample": [
+        85.50833333333333,
+        31.508333333333326
+      ],
+      "elevation_m": 5466.98046875
+    },
+    "太平洋": {
+      "requested": [
+        -150,
+        0
+      ],
+      "sample": [
+        -150.49166666666667,
+        -0.49166666666667425
+      ],
+      "elevation_m": -4488.0625
+    },
+    "撒哈拉": {
+      "requested": [
+        15,
+        23
+      ],
+      "sample": [
+        14.508333333333326,
+        22.508333333333326
+      ],
+      "elevation_m": 554.6193237304688
+    },
+    "格陵兰": {
+      "requested": [
+        -42,
+        72
+      ],
+      "sample": [
+        -42.491666666666674,
+        71.50833333333333
+      ],
+      "elevation_m": 2876.086669921875
+    },
+    "南极洲": {
+      "requested": [
+        0,
+        -80
+      ],
+      "sample": [
+        -0.49166666666667425,
+        -80.49166666666667
+      ],
+      "elevation_m": 2276.937744140625
+    }
+  },
+  "limitations": "1-degree sparse preview; narrow coasts, islands and peaks are undersampled; colors only represent elevation, not landcover"
+}

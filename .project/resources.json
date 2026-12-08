@@ -1,0 +1,14 @@
+{
+  "$schema": "../schemas/resources.schema.json",
+
+  "preload_groups": ["heightmaps"],
+
+  "groups": {
+    "default": [
+      "**"
+    ],
+    "heightmaps": [
+      "image/heightmaps/*.bin"
+    ]
+  }
+}

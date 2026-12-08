@@ -1,0 +1,57 @@
+{
+  "$schema": "../schemas/settings.schema.json",
+  "sources": {
+    "engine": {
+      "tag": "stable"
+    },
+    "engine-res": {
+      "tag": "stable"
+    },
+    "official-res": {
+      "tag": "stable"
+    }
+  },
+  "build": {
+    "generate_fs_path": true,
+    "output_dir": "../dist",
+    "asset_dirs": [
+      "../assets",
+      "../scripts",
+      "../mods"
+    ],
+    "asset_ignores": [
+      "../assets/image/etopo_preview_20261024"
+    ]
+  },
+  "@runtime": {
+    "multiplayer": {
+      "enabled": false,
+      "max_players": 4,
+      "background_match": false,
+      "match_info": {
+        "desc_name": "free_match",
+        "immediately_start": false,
+        "match_timeout": 0,
+        "player_number": 1
+      },
+      "persistent_world": {
+        "enabled": false
+      }
+    },
+    "ad": {
+      "status": 1,
+      "ad_spaces": [
+        {
+          "id": "1054323",
+          "type": 1
+        },
+        {
+          "id": "1054324",
+          "type": 2
+        }
+      ],
+      "top_on_placements": [],
+      "synced_at": "2026-10-27T08:25:14.244Z"
+    }
+  }
+}
