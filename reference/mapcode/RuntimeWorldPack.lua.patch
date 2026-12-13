@@ -1,0 +1,279 @@
+--- a/scripts/systems/RuntimeWorldPack.lua
++++ b/scripts/systems/RuntimeWorldPack.lua
+@@ -62,6 +62,32 @@
+     -- 罗马/阿拉伯帝国时代的地中海周边：南欧、北非和中东。
+     mediterranean = { -15, 60, -5, 55 },
+ }
++
++-- 区域面积按球面面积比例估算（经度跨度 × sin(纬度)跨度）。
++-- 每个省至少对应约 1/30000 个全球面积单位；低于该密度时自动降档，
++-- 避免小区域仍要求 3000 省而产生大量极小/空省。
++local MIN_AREA_FRACTION_PER_PROVINCE = 1 / 30000
++local function regionAreaFraction(region)
++    local b = REGION_BOUNDS[region or "world"] or REGION_BOUNDS.world
++    local rad = math.pi / 180
++    local lonFraction = (b[2] - b[1]) / 360
++    local latFraction = (math.sin(b[4] * rad) - math.sin(b[3] * rad)) / 2
++    return math.max(0.0001, math.min(1, lonFraction * latFraction))
++end
++
++local function adjustedProvinceTarget(requested, region, availableMax)
++    requested = math.max(8, math.min(3000, math.floor(tonumber(requested) or 300)))
++    local fraction = regionAreaFraction(region)
++    local areaMax = math.max(8, math.floor(fraction / MIN_AREA_FRACTION_PER_PROVINCE))
++    local result = math.min(requested, areaMax, availableMax or 3000)
++    result = math.max(8, result)
++    if result < requested then
++        print(string.format(
++            "[RWP] ⚠️ 区域省数自动降档：区域=%s，面积比例=%.2f%%，请求=%d，调整=%d（每省至少约 1/30000 全球面积）",
++            region or "world", fraction * 100, requested, result))
++    end
++    return result, fraction
++end
+ 
+ local function cropWorldArrays(world, region)
+     local b = REGION_BOUNDS[region or "world"] or REGION_BOUNDS.world
+@@ -89,6 +115,8 @@
+ end
+ 
+ local function fixProvinceGeo(provinces, W, H, region)
++    -- polygon / center 的 x,y 已在裁切后的局部像素坐标系中生成，
++    -- 不应再减一次 crop offset；这里只把中心换算为区域经纬度。
+     local b = REGION_BOUNDS[region or "world"] or REGION_BOUNDS.world
+     local lonSpan, latSpan = b[2] - b[1], b[4] - b[3]
+     for _, p in ipairs(provinces or {}) do
+@@ -184,7 +212,7 @@
+     end
+     print(string.format("[RWP] 邻接合并：原始 %d → 最终 %d，合并 %d 个，耗时 %.0f ms",
+         rawCount, nextId, merges, (os.clock() - tMerge) * 1000))
+-    return oldToNew, nextId
++    return oldToNew, nextId, (os.clock() - tMerge) * 1000
+ end
+ 
+ local function mappedIdsView(rawIds, oldToNew)
+@@ -205,7 +233,8 @@
+     opts = opts or {}
+     local W = math.floor(opts.w or 600)
+     local H = math.floor(opts.h or 300)
+-    local nProv = math.floor(opts.provinceCount or 400)
++    local nProv, regionFraction = adjustedProvinceTarget(
++        opts.provinceCount or 400, opts.region or "world")
+ 
+     -- 🔴 2026-11-24（浏览器报 [abort] OOM）：
+     --   区块模式的峰值内存 ≈ 每格 74 字节（land+ids 两条 Lua 数组 + 两张 Image + 纹理）。
+@@ -223,6 +252,8 @@
+     end
+ 
+     local t0 = os.clock()
++    local terrainMs, cutMs, mergeMs = 0, 0, 0
++    local rawProvinceCount = 0
+     local elev, biome, land, acc, RW, RH
+     -- 海平面 / 陆地高差（笔刷「降低」造水、山峰抬到雪线都要用）。
+     --   noiseworld 会返回真实值；其他来源为空时由下方按地图推一个估计值。
+@@ -312,10 +343,17 @@
+         --   内存从 1GB 降到 17MB。
+         local tileOpts = {}
+         for k, v in pairs(opts) do tileOpts[k] = v end
++        -- tileTerrain 的分水岭在全球块网格上先切省，再裁区域；
++        -- 其原始 ID 上限为 4500，因此按区域面积估算裁切后可保留的省数上限。
++        local chunkAvailable = math.max(8, math.floor(4500 * regionFraction / 1.5))
++        local chunkTarget = adjustedProvinceTarget(
++            nProv, opts.region or "world", chunkAvailable)
++        nProv = chunkTarget
+         tileOpts.targetProvinces = math.max(8, math.min(3000,
+-            tonumber(opts.provinceCount) or 300))
++            math.ceil(chunkTarget / math.max(regionFraction, 0.0001) / 1.5)))
+         local clev, cland, cblockLand, cBW, cBH, cBLOCK, cblockIds =
+             WorldGenLua.tileTerrain(CW, CH, cseed, tileOpts)
++        RW, RH = CW, CH
+         if cblockLand and opts.region and opts.region ~= "world" then
+             local oldBW, oldBH = cBW, cBH
+             local view = cropWorldArrays({
+@@ -323,13 +361,14 @@
+             }, opts.region)
+             clev, cblockLand, cblockIds = view.elev, view.land, view.ids
+             cBW, cBH = view.W, view.H
+-            RW = math.max(1, math.floor(RW * cBW / math.max(1, oldBW) + 0.5))
+-            RH = math.max(1, math.floor(RH * cBH / math.max(1, oldBH) + 0.5))
+-            print(string.format("[RWP] 区块地图范围=%s，裁切后 %dx%d", opts.region, RW, RH))
++            RW = math.max(1, math.floor(CW * cBW / math.max(1, oldBW) + 0.5))
++            RH = math.max(1, math.floor(CH * cBH / math.max(1, oldBH) + 0.5))
++            print(string.format("[RWP] 区块地图范围=%s，块网格 %dx%d → %dx%d，地图尺寸 %dx%d",
++                opts.region, oldBW, oldBH, cBW, cBH, RW, RH))
+         end
+         if cblockLand then
+             elev, biome, land, acc = nil, nil, nil, nil
+-            RW, RH = CW, CH
++            -- 不要在这里恢复 CW/CH：上面已按裁切后的块网格同步 RW/RH。
+             chunkMode = true
+             -- clev 是块级高程：只给切省用（不渲染、不进存档）。
+             -- cblockIds = 分水岭已经切好的省 id（opts.useWatershed 时才有）
+@@ -375,8 +414,9 @@
+         elev, biome, land, acc = cropWorld.elev, cropWorld.biome, cropWorld.land, cropWorld.acc
+         print(string.format("[RWP] 地图范围=%s，裁切后 %dx%d", opts.region, RW, RH))
+     end
+-    dlog("[RWP] 地形生成 %.0f ms (%dx%d, 来源=%s, sea=%.3f landRange=%.3f)",
+-        (os.clock() - t0) * 1000, RW, RH, source, sea, landRange)
++    terrainMs = (os.clock() - t0) * 1000
++    print(string.format("[RWP] 地形阶段：区域=%s，尺寸=%dx%d，耗时=%.0f ms，来源=%s",
++        opts.region or "world", RW, RH, terrainMs, source))
+ 
+     -- 进度：地形之后还有渲染/切省/建表几步，都要让出，否则进度条会卡在尾声。
+     local progress = opts.progress or function() end
+@@ -414,7 +454,9 @@
+             #(nw.rivers or {}), (opts.riverDensity or 1.0)))
+         NoiseWorld.renderOverlay(terrImg, nw)
+     end
+-    dlog("[RWP] 地形渲染 %.0f ms", (os.clock() - t1) * 1000)
++    local terrainRenderMs = (os.clock() - t1) * 1000
++    terrainMs = terrainMs + terrainRenderMs
++    dlog("[RWP] 地形渲染 %.0f ms", terrainRenderMs)
+ 
+     step("划分省份", 0.97)
+     local t2 = os.clock()
+@@ -442,10 +484,17 @@
+             local BHb = chunkBlockLand.BH
+             local bkb = chunkBlockLand.block
+             local bIds = chunkBlockLand.ids
+-            local hasProvIds = false
++            local hasProvIds, seenRaw, activeRawCount = false, {}, 0
+             if bIds then
+                 for i = 0, BWb * BHb - 1 do
+-                    if bIds[i] and bIds[i] > 0 then hasProvIds = true; break end
++                    local rawId = bIds[i] or 0
++                    if rawId > 0 then
++                        hasProvIds = true
++                        if not seenRaw[rawId] then
++                            seenRaw[rawId] = true
++                            activeRawCount = activeRawCount + 1
++                        end
++                    end
+                 end
+             end
+             if hasProvIds then
+@@ -458,8 +507,9 @@
+                     local v = bIds[i]
+                     if v and v > maxId then maxId = v end
+                 end
+-                local target = math.max(8, math.min(3000, tonumber(opts.provinceCount) or 300))
+-                oldToNew, n = mergeProvinceLabels(bIds, BWb, BHb, maxId, target)
++                local target = nProv
++                oldToNew, n, mergeMs = mergeProvinceLabels(bIds, BWb, BHb, maxId, target)
++                rawProvinceCount = activeRawCount
+                 ids = bIds
+                 chunkBlock = { ids = bIds, BW = BWb, BH = BHb, block = bkb }
+                 print(string.format("[RWP] 分水岭切省结果：%d 省（%d×%d 块）",
+@@ -476,15 +526,18 @@
+         end
+     else
+         idImg = WorldGenLua.renderLandMask(land, RW, RH)
+-        local target = math.max(8, math.min(3000, tonumber(opts.provinceCount) or 300))
++        local target = nProv
+         local oversampled = math.max(target, math.floor(target * 1.5 + 0.5))
+         local WS = require("systems.WatershedProvince")
+         local cutSeed = tonumber(seed) or 1
++        local tCut = os.clock()
+         local cutIds, cutCount = WS._cutOnly(RW, RH, cutSeed, {
+             targetProvinces = oversampled, buckets = 1024,
+         }, land, elev, function() end, os.clock())
++        cutMs = (os.clock() - tCut) * 1000
++        rawProvinceCount = cutCount or 0
+         if cutCount and cutCount > 0 then
+-            oldToNew, n = mergeProvinceLabels(cutIds, RW, RH, cutCount, target)
++            oldToNew, n, mergeMs = mergeProvinceLabels(cutIds, RW, RH, cutCount, target)
+             ids = cutIds
+             idImg = WorldGenLua.renderProvinceIds(ids, RW, RH)
+         end
+@@ -534,7 +587,12 @@
+     -- 留给世界库生成封面缩略图用（见 ScenarioEditor.saveWorldToLibrary）
+     M.lastTerrainImage = terrImg
+ 
+-    dlog("[RWP] 完成：%d 省，总耗时 %.0f ms", n, (os.clock() - t0) * 1000)
++    local cutStageLabel = chunkMode and "区块地形阶段内（未单独拆时）"
++        or string.format("%.0fms", cutMs)
++    print(string.format(
++        "[RWP] 生成汇总：区域=%s，目标省数=%d，原始切出=%d，合并后=%d，尺寸=%dx%d，地形=%.0fms，切省=%s，合并=%.0fms，总计=%.0fms",
++        opts.region or "world", nProv, rawProvinceCount, n, RW, RH,
++        terrainMs, cutStageLabel, mergeMs, (os.clock() - t0) * 1000))
+     return {
+         W = RW, H = RH, seed = seed, region = opts.region or "world",
+         terrainTex = terrTex, idTex = idTex,
+@@ -1422,8 +1480,8 @@
+         local landBlocks = 0
+         for _, v in pairs(bLand) do if v then landBlocks = landBlocks + 1 end end
+         local PER_PROV_BLOCKS = tonumber(opts.perProvBlocks) or 220
+-        local target = math.max(8, math.min(3000,
+-            math.floor(tonumber(opts.provinceCount) or (landBlocks / PER_PROV_BLOCKS))))
++        local requested = math.floor(tonumber(opts.provinceCount) or (landBlocks / PER_PROV_BLOCKS))
++        local target = adjustedProvinceTarget(requested, world.region or "world", math.max(8, landBlocks))
+         -- 🔴 2026-12-02（用户："都改成分水岭。换种子用随机数，重新生成省份"）：
+         --   与「区块大陆」按钮**同一套分水岭算法**。
+         --   每次调用用随机种子 → 同一份地形能切出不同的省界。
+@@ -1446,18 +1504,20 @@
+         end
+         print(string.format("[RWP] 分水岭切省（种子 %d，目标 %d 省）", newSeed, target))
+ 
++        local tCut = os.clock()
+         local okCut, wLabels, wLand, nprov = pcall(function()
+             return WS._cutOnly(BW, BH, newSeed, {
+                 targetProvinces = math.floor(target * 1.5 + 0.5),
+                 buckets = 1024,
+             }, landCopy, nil, function() end, os.clock())
+         end)
++        local cutMs = (os.clock() - tCut) * 1000
+ 
+         if not okCut then
+             return false, "分水岭切省失败：" .. tostring(wLabels)
+         end
+         local bIds, rawCount = wLabels, (nprov or 0)
+-        local oldToNew, n = mergeProvinceLabels(bIds, BW, BH, rawCount, target)
++        local oldToNew, n, mergeMs = mergeProvinceLabels(bIds, BW, BH, rawCount, target)
+         if not n or n == 0 then
+             return false, "没有陆地可切"
+         end
+@@ -1485,7 +1545,9 @@
+         if not okDyn then terrTex = Texture2D:new() end
+         pcall(function() terrTex:SetData(terrImg) end)
+         world.terrainTex = terrTex
+-        dlog("[RWP] 区块切省完成：%d 省，%.0f ms", n, (os.clock() - t0) * 1000)
++        print(string.format("[RWP] 生成省份汇总：区域=%s，目标=%d，原始切出=%d，合并后=%d，尺寸=%dx%d，地形=既有，切省=%.0fms，合并=%.0fms，总计=%.0fms",
++            world.region or "world", target, rawCount, n, world.W, world.H,
++            cutMs, mergeMs, (os.clock() - t0) * 1000))
+         return true
+     end
+ 
+@@ -1493,18 +1555,19 @@
+         return false, "这个世界没有地形数据（是不是旧版本生成的？请重新生成地图）"
+     end
+     local W, H = world.W, world.H
+-    local target = math.max(8, math.min(3000, math.floor(opts.provinceCount or 300)))
++    local target = adjustedProvinceTarget(
++        opts.provinceCount or 300, world.region or "world", math.max(8, math.floor(W * H)))
+     local oversampled = math.floor(target * 1.5 + 0.5)
+     local seed = opts.seed or world.seed or 1
+ 
+     -- 按指定数量过度采样，再按邻接关系合并；原始像素 ID 不重写。
+     local WS = require("systems.WatershedProvince")
++    local tCut = os.clock()
+     local ids, _, rawCount = WS._cutOnly(W, H, seed, {
+         targetProvinces = oversampled, buckets = 1024,
+     }, world.land, world.elev, function() end, os.clock())
+-    local oldToNew, n = mergeProvinceLabels(ids, W, H, rawCount or 0, target)
+-    dlog("[RWP] 切省+邻接合并 %.0f ms → %d 省（原始 %d，目标 %d）",
+-        (os.clock() - t0) * 1000, n, rawCount or 0, target)
++    local cutMs = (os.clock() - tCut) * 1000
++    local oldToNew, n, mergeMs = mergeProvinceLabels(ids, W, H, rawCount or 0, target)
+ 
+     if n == 0 then
+         -- 空白世界 / 陆地为 0 时属于正常情况（还没刷陆地），给明确提示
+@@ -1529,7 +1592,9 @@
+     world.idTex = idTex
+     world.ids = ids
+ 
+-    dlog("[RWP] 生成省份完成：%d 省，总耗时 %.0f ms", n, (os.clock() - t0) * 1000)
++    print(string.format("[RWP] 生成省份汇总：区域=%s，目标=%d，原始切出=%d，合并后=%d，尺寸=%dx%d，地形=既有，切省=%.0fms，合并=%.0fms，总计=%.0fms",
++        world.region or "world", target, rawCount or 0, n, W, H,
++        cutMs, mergeMs, (os.clock() - t0) * 1000))
+     return true
+ end
+ 
