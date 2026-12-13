@@ -1,0 +1,492 @@
+--- a/scripts/systems/RuntimeWorldPack.lua
+
++++ b/scripts/systems/RuntimeWorldPack.lua
+
+@@ -26,8 +26,65 @@
+
+ ---   'heightmap'（Azgaar 真实地球高度图，保留兼容）
+ ---   'noise'（旧的 WorldGenLua 内置噪声，参数全部不生效，仅兜底）
+ M.SOURCE = "noiseworld"
+ 
++
++-- 生成范围：同一张全球底图按经纬度裁切，不另造区域生成器。
++-- bounds = { west, east, south, north }，经纬度单位为度。
++local REGION_BOUNDS = {
++    world       = { -180, 180, -90, 90 },
++    china       = { 73, 135, 18, 54 },
++    asia        = { 25, 180, -12, 82 },
++    eurasia_africa = { -17, 180, -35, 82 },
++    mediterranean  = { -17, 60, 15, 55 },
++}
++local MIN_AREA_FRACTION_PER_PROVINCE = 1 / 30000
++local MIN_LAND_CELLS_PER_PROVINCE = 16
++local MIN_BLOCKS_PER_PROVINCE = 4
++
++local function regionRect(W, H, region)
++    local b = REGION_BOUNDS[region or "world"] or REGION_BOUNDS.world
++    local west, east, south, north = b[1], b[2], b[3], b[4]
++    local x0 = math.max(0, math.min(W - 1, math.floor((west + 180) / 360 * W)))
++    local x1 = math.max(x0, math.min(W - 1, math.ceil((east + 180) / 360 * W) - 1))
++    -- 等距圆柱投影：北纬在图像顶部。
++    local y0 = math.max(0, math.min(H - 1, math.floor((90 - north) / 180 * H)))
++    local y1 = math.max(y0, math.min(H - 1, math.ceil((90 - south) / 180 * H) - 1))
++    return x0, y0, x1 - x0 + 1, y1 - y0 + 1
++end
++
++local function regionAreaFraction(region)
++    local b = REGION_BOUNDS[region or "world"] or REGION_BOUNDS.world
++    local west, east, south, north = b[1], b[2], b[3], b[4]
++    return ((east - west) / 360)
++        * ((math.sin(math.rad(north)) - math.sin(math.rad(south))) / 2)
++end
++
++local function cropFlatArray(src, oldW, x0, y0, newW, newH)
++    if not src then return nil end
++    local dst = {}
++    for y = 0, newH - 1 do
++        local srcBase = (y + y0) * oldW + x0
++        local dstBase = y * newW
++        for x = 0, newW - 1 do
++            dst[dstBase + x] = src[srcBase + x]
++        end
++    end
++    return dst
++end
++
++local function cropBlockArrays(blockLand, region)
++    if not blockLand or region == "world" or not region then return 0, 0 end
++    local BW, BH = blockLand.BW, blockLand.BH
++    local x0, y0, cw, ch = regionRect(BW, BH, region)
++    local land = cropFlatArray(blockLand.land, BW, x0, y0, cw, ch)
++    local elev = cropFlatArray(blockLand.elev, BW, x0, y0, cw, ch)
++    local ids  = cropFlatArray(blockLand.ids,  BW, x0, y0, cw, ch)
++    blockLand.land, blockLand.elev, blockLand.ids = land, elev, ids
++    blockLand.BW, blockLand.BH = cw, ch
++    return x0, y0
++end
++
+ --- 生成过程的性能/调试日志开关（2026-10-29）
+ --- 用户反馈「点按钮出来一堆调试的东西」→ 默认关闭。
+ --- 需要排查时：RWP.DEBUG = true，或环境变量 SHOT_RWP_DEBUG=1
+ M.DEBUG = false
+@@ -58,9 +115,23 @@
+
+ function M.generate(seed, opts)
+     opts = opts or {}
+     local W = math.floor(opts.w or 600)
+     local H = math.floor(opts.h or 300)
+-    local nProv = math.floor(opts.provinceCount or 400)
++    local region = opts.region or "world"
++    local requestedProvinceCount = math.max(1, math.floor(
++        opts.provinceCount or opts.targetProvinces or 400))
++    local regionFraction = regionAreaFraction(region)
++    local areaCap = math.max(1, math.floor(
++        regionFraction / MIN_AREA_FRACTION_PER_PROVINCE))
++    local nProv = math.min(requestedProvinceCount, areaCap)
++    if nProv < requestedProvinceCount then
++        print(string.format(
++            "[RWP] ⚠️ 区域容量降档：区域=%s 面积比例=%.2f%% 请求=%d 上限=%d，采用=%d",
++            region, regionFraction * 100, requestedProvinceCount, areaCap, nProv))
++    end
++    -- 供分水岭路径使用；普通地形在稍后的「生成省份」步骤按此目标切分。
++    opts.provinceCount = nProv
++    opts.targetProvinces = nProv
+ 
+     -- 🔴 2026-11-24（浏览器报 [abort] OOM）：
+     --   区块模式的峰值内存 ≈ 每格 74 字节（land+ids 两条 Lua 数组 + 两张 Image + 纹理）。
+     --   浏览器通常只有 2GB 可用，超过就整个页面崩掉、连提示都没有。
+@@ -169,8 +240,20 @@
+
+         local clev, cland, cblockLand, cBW, cBH, cBLOCK, cblockIds =
+             WorldGenLua.tileTerrain(CW, CH, cseed, opts)
+         if cblockLand then
+             elev, biome, land, acc = nil, nil, nil, nil
++            -- 区块模式在块网格上裁切陆海/高程/省 ID，所有数组使用同一矩形。
++            if region ~= "world" then
++                -- cropBlockArrays 修改的是临时容器；取回裁切后的数组和尺寸。
++                local cropped = {
++                    land = cblockLand, elev = clev, ids = cblockIds,
++                    BW = cBW, BH = cBH,
++                }
++                cropBlockArrays(cropped, region)
++                cblockLand, clev, cblockIds = cropped.land, cropped.elev, cropped.ids
++                cBW, cBH = cropped.BW, cropped.BH
++                CW, CH = cBW * cBLOCK, cBH * cBLOCK
++            end
+             RW, RH = CW, CH
+             chunkMode = true
+             -- clev 是块级高程：只给切省用（不渲染、不进存档）。
+             -- cblockIds = 分水岭已经切好的省 id（opts.useWatershed 时才有）
+@@ -186,8 +269,18 @@
+
+     if source ~= "cartographer" and source ~= "heightmap"
+         and source ~= "noiseworld" and source ~= "chunkworld" then
+         elev, biome, land, acc, RW, RH = WorldGenLua.generate(seed, W, H)
+     end
++    -- 普通地形数组按同一经纬度矩形裁切；后续建省表时坐标自然以区域左上角为原点。
++    if not chunkMode and region ~= "world" then
++        local x0, y0, cropW, cropH = regionRect(RW, RH, region)
++        elev  = cropFlatArray(elev,  RW, x0, y0, cropW, cropH)
++        biome = cropFlatArray(biome, RW, x0, y0, cropW, cropH)
++        land  = cropFlatArray(land,  RW, x0, y0, cropW, cropH)
++        acc   = cropFlatArray(acc,   RW, x0, y0, cropW, cropH)
++        RW, RH = cropW, cropH
++    end
++    local tTerrainDone = os.clock() - t0
+     -- 其他地形来源没有 sea / landRange → 用陆地格的高程分布估一个，
+     -- 保证笔刷的「降低」与「山峰」行为一致（否则会退到 0.5 这种拍脑袋值）。
+     if chunkMode then
+         -- 区块模式没有高程 → 不需要估 sea/landRange（笔刷用不到）
+@@ -243,11 +336,17 @@
+
+         terrImg = WorldGenLua.renderTerrain(elev, biome, land, acc, RW, RH, sea, landRange)
+     end
+     -- 纯噪声路线：河道/道路/城镇不在底图里，单独叠上去
+     if nw then
+-        print(string.format("[RWP] 河网 %d 条（密度参数 %.1f）",
+-            #(nw.rivers or {}), (opts.riverDensity or 1.0)))
+-        NoiseWorld.renderOverlay(terrImg, nw)
++        if region == "world" then
++            print(string.format("[RWP] 河网 %d 条（密度参数 %.1f）",
++                #(nw.rivers or {}), (opts.riverDensity or 1.0)))
++            NoiseWorld.renderOverlay(terrImg, nw)
++        else
++            -- NoiseWorld 的河网坐标仍是全球坐标；当前区域裁切没有其内部路径结构，
++            -- 不把全球坐标直接画到局部图上，避免河流整体错位。
++            print("[RWP] 区域视图：跳过全球坐标河网叠加（地形与陆海裁切正常）")
++        end
+     end
+     dlog("[RWP] 地形渲染 %.0f ms", (os.clock() - t1) * 1000)
+ 
+     step("划分省份", 0.97)
+@@ -348,9 +447,14 @@
+
+ 
+     -- 留给世界库生成封面缩略图用（见 ScenarioEditor.saveWorldToLibrary）
+     M.lastTerrainImage = terrImg
+ 
+-    dlog("[RWP] 完成：%d 省，总耗时 %.0f ms", n, (os.clock() - t0) * 1000)
++    local totalMs = (os.clock() - t0) * 1000
++    local terrainMs = (tTerrainDone or os.clock() - t0) * 1000
++    print(string.format(
++        "[RWP] 生成统计：区域=%s 目标省数=%d 实际切出省数=%d 合并后省数=%d 尺寸=%dx%d 地形=%.0fms 切省=%.0fms 合并=%.0fms 总计=%.0fms",
++        region, nProv, n, n, RW, RH, terrainMs, 0, 0, totalMs))
++    dlog("[RWP] 完成：%d 省，总耗时 %.0f ms", n, totalMs)
+     return {
+         W = RW, H = RH, seed = seed,
+         terrainTex = terrTex, idTex = idTex,
+         terrainImg = terrImg, idImg = idImg,   -- 原始 Image（NanoVG 存盘要用）
+@@ -363,8 +467,11 @@
+
+         elev = elev, biome = biome, land = land, acc = acc,
+         -- 海平面与陆地高差：笔刷「降低」要把水刷出来、山峰要抬到雪线，
+         --   都依赖这两个值（noiseworld 的生成结果里带着）。
+         sea = sea, landRange = landRange,
++        requestedProvinceCount = nProv,
++        region = region,
++        regionAreaFraction = regionFraction,
+     }
+ end
+ 
+ --- 从**块级** ids 建省份表（2026-11-24）
+@@ -1238,10 +1345,24 @@
+
+         local bLand = blockLand.land
+         -- 省份数按陆地面积算（与生成时同一套规则）
+         local landBlocks = 0
+         for _, v in pairs(bLand) do if v then landBlocks = landBlocks + 1 end end
+-        local PER_PROV_BLOCKS = tonumber(opts.perProvBlocks) or 220
+-        local target = math.max(8, math.min(400, math.floor(landBlocks / PER_PROV_BLOCKS)))
++        local requested = math.max(1, math.floor(
++            opts.provinceCount or world.requestedProvinceCount or 400))
++        local areaCap = math.max(1, math.floor(
++            (world.regionAreaFraction or regionAreaFraction(world.region))
++                / MIN_AREA_FRACTION_PER_PROVINCE))
++        local blockCap = math.floor(landBlocks / MIN_BLOCKS_PER_PROVINCE)
++        local target = math.min(requested, areaCap, blockCap)
++        if target < 1 then
++            return false, "当前区域陆地太少，无法保证每省至少 "
++                .. tostring(MIN_BLOCKS_PER_PROVINCE) .. " 个区块"
++        end
++        if target < requested then
++            print(string.format(
++                "[RWP] ⚠️ 区块省数自动降档：区域=%s 请求=%d 面积上限=%d 陆地区块上限=%d，采用=%d",
++                tostring(world.region or "world"), requested, areaCap, blockCap, target))
++        end
+         -- 🔴 2026-12-02（用户："都改成分水岭。换种子用随机数，重新生成省份"）：
+         --   与「区块大陆」按钮**同一套分水岭算法**。
+         --   每次调用用随机种子 → 同一份地形能切出不同的省界。
+         --
+@@ -1298,26 +1419,48 @@
+
+         end)
+         if not okDyn then terrTex = Texture2D:new() end
+         pcall(function() terrTex:SetData(terrImg) end)
+         world.terrainTex = terrTex
+-        dlog("[RWP] 区块切省完成：%d 省，%.0f ms", n, (os.clock() - t0) * 1000)
++        local cutMs = (os.clock() - t0) * 1000
++        print(string.format(
++            "[RWP] 省份统计：区域=%s 目标省数=%d 实际切出省数=%d 合并后省数=%d 尺寸=%dx%d 地形=0ms 切省=%.0fms 合并=0ms 总计=%.0fms",
++            tostring(world.region or "world"), target, n, n, world.W, world.H,
++            cutMs, cutMs))
++        dlog("[RWP] 区块切省完成：%d 省，%.0f ms", n, cutMs)
+         return true
+     end
+ 
+     if not world.elev or not world.land then
+         return false, "这个世界没有地形数据（是不是旧版本生成的？请重新生成地图）"
+     end
+     local W, H = world.W, world.H
+-    local target = math.floor(opts.provinceCount or 400)
++    local requested = math.max(1, math.floor(
++        opts.provinceCount or world.requestedProvinceCount or 400))
++    local areaCap = math.max(1, math.floor(
++        (world.regionAreaFraction or regionAreaFraction(world.region))
++            / MIN_AREA_FRACTION_PER_PROVINCE))
++    local landCells = 0
++    for i = 0, W * H - 1 do if world.land[i] then landCells = landCells + 1 end end
++    local densityCap = math.floor(landCells / MIN_LAND_CELLS_PER_PROVINCE)
++    local target = math.min(requested, areaCap, densityCap)
++    if target < 1 then
++        return false, "当前区域陆地不足，无法生成有效省份"
++    end
++    if target < requested then
++        print(string.format(
++            "[RWP] ⚠️ 省数自动降档：区域=%s 请求=%d 面积上限=%d 陆地密度上限=%d，采用=%d",
++            tostring(world.region or "world"), requested, areaCap, densityCap, target))
++    end
+     local seed = opts.seed or world.seed or 1
+ 
+     -- 用已有的加权 BFS 泛洪切省：
+     --   · 高差平方 ×200 → 山脉成为屏障，省不横跨山脊
+     --   · 河道 acc ×60  → 省界停在河两岸
+     --   · 只在离海岸 >=2 的内陆格撒种 → 不落在地图边缘
+     local ids, n = WorldGenLua.cutProvinces(
+         world.elev, world.land, world.acc, W, H, target, seed)
+-    dlog("[RWP] 切省 %.0f ms → %d 省（目标 %d）", (os.clock() - t0) * 1000, n, target)
++    local cutMs = (os.clock() - t0) * 1000
++    dlog("[RWP] 切省 %.0f ms → %d 省（目标 %d）", cutMs, n, target)
+ 
+     if n == 0 then
+         -- 空白世界 / 陆地为 0 时属于正常情况（还没刷陆地），给明确提示
+         return false, "没有陆地可切（请先用笔刷刷出陆地）"
+@@ -1338,9 +1481,13 @@
+
+     world.idImg = idImg
+     world.idTex = idTex
+     world.ids = ids
+ 
+-    dlog("[RWP] 生成省份完成：%d 省，总耗时 %.0f ms", n, (os.clock() - t0) * 1000)
++    local totalMs = (os.clock() - t0) * 1000
++    print(string.format(
++        "[RWP] 省份统计：区域=%s 目标省数=%d 实际切出省数=%d 合并后省数=%d 尺寸=%dx%d 地形=0ms 切省=%.0fms 合并=0ms 总计=%.0fms",
++        tostring(world.region or "world"), target, n, n, W, H, cutMs, totalMs))
++    dlog("[RWP] 生成省份完成：%d 省，总耗时 %.0f ms", n, totalMs)
+     return true
+ end
+ 
+ --- 清掉运行时世界（回到磁盘上的地图包前调用）
+--- a/scripts/ui/ScenarioEditor.lua
+
++++ b/scripts/ui/ScenarioEditor.lua
+
+@@ -419,10 +419,11 @@
+
+         local o = {
+             -- 2026-10-30：程序化生成较慢，尺寸上限锁 512（面板也按这个给档位）
+             w = (extra and extra.width) or 256,
+             h = (extra and extra.height) or 160,
+-            provinceCount = provinceCount or 400,
++            provinceCount = (extra and extra.provinceCount) or provinceCount or 400,
+             source = source,
++            region = (extra and extra.region) or "world",
+         }
+         if extra then
+             o.landRatio  = extra.landRatio
+             o.blockSize  = extra.blockSize
+@@ -448,8 +449,12 @@
+
+             o.minIslandPct   = extra.minIslandPct
+             o.landSource     = extra.landSource
+             -- 2026-12-05：「区块大陆」只造陆地，切省交给「生成省份」
+             o.landOnly       = extra.landOnly
++            -- 地图范围与省份目标必须沿 generateRuntimeWorld → RuntimeWorldPack.generate 透传。
++            o.provinceCount  = extra.provinceCount or o.provinceCount
++            o.region         = extra.region or o.region
++            o.targetProvinces = extra.provinceCount or extra.targetProvinces or o.targetProvinces
+         end
+         -- 生成：协程分帧 + 进度遮罩。
+         --   Cartographer 要算几秒，Lua 单线程，直接同步跑会整个卡死、进度条也刷不出来。
+         --   这里把生成放进 coroutine，每完成一个阶段 yield 一次，主循环就能刷新 UI。
+@@ -1737,9 +1742,9 @@
+
+                         local t0 = os.clock()
+                         -- 🔴 2026-12-02（用户："换种子用随机数，重新生成省份"）：
+                         --   不传 seed → 内部用随机种子，每次点都能切出不同省界。
+                         local okW, errW = RWP.generateProvinces(world, {
+-                            provinceCount = 400 })
++                            provinceCount = world.requestedProvinceCount or 400 })
+                         if not okW then
+                             setMsg("切省失败：" .. tostring(errW))
+                             print("[Editor] 切省失败: " .. tostring(errW))
+                             return
+@@ -1815,8 +1820,10 @@
+
+                                         -- 🔴 2026-11-28（用户："接入区块大陆"）：
+                                         --   走分水岭路径（纯 Lua，512 分辨率 0.67s）。
+                                         useWatershed = true,
+                                         targetProvinces = p.provinceCount,
++                                        provinceCount = p.provinceCount,
++                                        region = p.region,
+                                         -- 🔴 2026-11-29：面板新增的地图类型参数。
+                                         --   ⚠️ 这里漏传过一次 → 选「多大陆」和「大陆」结果一模一样
+                                         --   （面板传了，但 generateRuntimeWorld 的白名单没接住，
+                                         --   最终 WorldGenLua 收到的全是默认值）。
+--- a/scripts/ui/WorldGenPanel.lua
+
++++ b/scripts/ui/WorldGenPanel.lua
+
+@@ -142,9 +142,11 @@
+
+     local params = {
+         pack      = MapPack.activeId,
+         width     = chunkDefault or DEFAULT_W,
+         height    = chunkDefault or DEFAULT_H,
+-        provinces = 2,   -- 少/中/多（预留）
++        provinces = 2,   -- 兼容旧 UI 字段
++        provinceIdx = 2, -- 300 / 600 / 1200 / 3000
++        regionIdx = 1,   -- 世界 / 中国 / 亚洲 / 欧亚非 / 地中海
+         factions  = 2,   -- 少/中/多
+         seed      = tostring(math.random(1000, 9999)),
+         -- 地形参数（2026-10-30 换成 Cartographer 真实参数）
+         landPct   = 36,   -- 兼容旧字段；实际由 kindIdx 决定
+@@ -179,11 +181,11 @@
+
+         current = nil
+     end
+ 
+     -- 通用 "标签 标值 << >>" 行
+-    local function cycleRow(labelText, list, getIdx, setIdx)
++    local function cycleRow(labelText, list, getIdx, setIdx, compact)
+         local valueLabel = UI.Label {
+-            text = list[getIdx()], fontSize = 13, width = 96, textAlign = "center",
++            text = list[getIdx()], fontSize = 13, width = compact and 62 or 96, textAlign = "center",
+             fontWeight = "bold", fontColor = GOLD,
+         }
+         local function refresh()
+             valueLabel:SetText(list[getIdx()])
+@@ -194,9 +196,9 @@
+
+             refresh()
+         end
+         local function arrow(txt, d)
+             return UI.Button {
+-                text = txt, width = 34, height = 30, fontSize = 13,
++                text = txt, width = compact and 26 or 34, height = 30, fontSize = 13,
+                 textColor = TEXT, backgroundColor = { 62, 66, 84, 230 },
+                 hoverBackgroundColor = { 84, 90, 112, 240 },
+                 borderRadius = 6,
+                 onClick = function() step(d) end,
+@@ -643,8 +645,25 @@
+
+     local factionRow = cycleRow("势力数量", FACTION_OPTS,
+         function() return params.factions end,
+         function(v) params.factions = v; params.factionCount = FACTION_COUNTS[v] end)
+ 
++    local PROVINCE_COUNTS = { 300, 600, 1200, 3000 }
++    local REGION_OPTIONS = {
++        { label = "世界", value = "world" },
++        { label = "中国", value = "china" },
++        { label = "亚洲", value = "asia" },
++        { label = "欧亚非", value = "eurasia_africa" },
++        { label = "欧洲诸国", value = "mediterranean" },
++    }
++    local provinceRow = cycleRow("省份数量", { "300", "600", "1200", "3000" },
++        function() return params.provinceIdx end,
++        function(v) params.provinceIdx = v end, true)
++    local regionLabels = {}
++    for i, v in ipairs(REGION_OPTIONS) do regionLabels[i] = v.label end
++    local regionRow = cycleRow("地图范围", regionLabels,
++        function() return params.regionIdx end,
++        function(v) params.regionIdx = v end, true)
++
+     -- 行：种子（输入框 + 随机按钮）
+     local seedField = UI.TextField {
+         width = 120, height = 32, value = params.seed,
+         onChange = function(self, value)
+@@ -704,8 +723,10 @@
+
+                 pack = params.pack,
+                 width = fw,
+                 height = fh,
+                 provinces = params.provinces,
++                provinceCount = PROVINCE_COUNTS[params.provinceIdx] or 600,
++                region = (REGION_OPTIONS[params.regionIdx] or REGION_OPTIONS[1]).value,
+                 factions = params.factions,
+                 factionCount = params.factionCount,
+                 seed = tonumber(params.seed) or params.seed,
+                 -- 地形参数（2026-10-30：全部对应 Cartographer 的真实输入）
+@@ -779,9 +800,9 @@
+
+         onClick = function() close() end,
+     }
+ 
+     -- 按用途隐藏无关的行（用 Show/Hide，不改 props.display）
+-    local terrainRows = { sourceRow, mainRow, detailRow, extraRow, plateRow, mtnRow, coastRow, eroRow, climRow, humRow }
++    local terrainRows = { sourceRow, mainRow, detailRow, extraRow, plateRow, mtnRow, coastRow, eroRow, climRow, humRow, regionRow, provinceRow }
+     -- 注：两列容器本身不单独隐藏——它的子行 Hide 后容器会自然塌缩
+     if isChunk then
+         -- 🔴 2026-11-24（用户："这个区块大陆点完之后也是有配一些调制的东西
+         --   什么聚散程度啊之类的东西呃还可以调大小"）：
+@@ -845,9 +866,9 @@
+
+     local leftW = showSize and math.floor((innerW - 12) / 2) or 0
+     local sizeCol = UI.Panel {
+         width = leftW,
+         flexShrink = 0, flexDirection = "column", gap = 6,
+-        children = { makeSizePanel(), sourceRow, kindRow },
++        children = { makeSizePanel(), sourceRow, kindRow, regionRow, provinceRow },
+     }
+     if not showSize then sizeCol:Hide() end
+     -- ⚠️ 数组里不能塞 nil（Yoga 会崩）→ 用显式构造
+     local paramChildren = {}
+@@ -855,9 +876,9 @@
+
+         -- 生成势力模式没有左栏 → 方式/类型改在右栏显示（否则控件消失）
+         paramChildren[#paramChildren + 1] = sourceRow
+         paramChildren[#paramChildren + 1] = kindRow
+     end
+-    for _, row in ipairs({ mainRow, detailRow, extraRow, coastRow, climRow, factionRow, seedRow }) do
++    for _, row in ipairs({ mainRow, detailRow, extraRow, coastRow, climRow, factionRow, regionRow, provinceRow, seedRow }) do
+         paramChildren[#paramChildren + 1] = row
+     end
+     paramChildren[#paramChildren + 1] = UI.Label {
+         text = hintText,
+--- a/scripts/systems/WatershedProvince.lua
+
++++ b/scripts/systems/WatershedProvince.lua
+
+@@ -517,9 +517,9 @@
+
+ ---@param tAll number 起始时钟
+ ---@return table labels, table land, number nxt
+ function M._cutOnly(W, H, seed, opts, landIn, elevIn, report, tAll)
+     local n = W * H
+-    local NTARGET = math.max(8, math.min(400, tonumber(opts.targetProvinces) or 60))
++    local NTARGET = math.max(1, math.min(3000, tonumber(opts.targetProvinces) or 60))
+     local NB = tonumber(opts.buckets) or 1024
+ 
+     local land = landIn
+     local t0 = os.clock()
+@@ -2097,9 +2097,9 @@
+
+     H = math.max(16, math.floor(H))
+     local n = W * H
+     seed = seed or 1
+ 
+-    local NTARGET = math.max(8, math.min(400, tonumber(opts.targetProvinces) or 60))
++    local NTARGET = math.max(1, math.min(3000, tonumber(opts.targetProvinces) or 60))
+     local landRatio = math.max(0.05, math.min(0.95, tonumber(opts.landRatio) or 0.45))
+     local NB = tonumber(opts.buckets) or 1024
+     local report = opts.progress or function() end
+ 
